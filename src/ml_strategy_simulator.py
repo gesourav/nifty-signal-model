@@ -1,11 +1,11 @@
 """
-ML Signal-Based Strategy Simulator
-====================================
-Simulates the credit spread + straddle strategy driven by ML signals (v10 model).
+ML Signal-Based Strategy Simulator — V13
+==========================================
+Simulates the credit spread + straddle strategy driven by V13 turning-point signals.
 
 Strategy:
-  - BULLISH signal → Sell 2L next OTM PE + Buy 1L hedge PE (half-premium) + Sell 1L straddle (2 strikes above)
-  - BEARISH signal → Sell 2L next OTM CE + Buy 1L hedge CE (half-premium) + Sell 1L straddle (2 strikes below)
+  - BULLISH signal → Sell 2L next OTM PE + Buy 1L hedge PE (half-premium) + Sell 1L straddle (200pts above)
+  - BEARISH signal → Sell 2L next OTM CE + Buy 1L hedge CE (half-premium) + Sell 1L straddle (200pts below)
   - Same consecutive signal → hold existing positions
   - Opposite signal → exit all, enter new positions
   - EOD 3:20 PM → mandatory exit regardless
@@ -23,13 +23,12 @@ Usage:
   # Custom EOD exit time (default 15:20)
   python ml_strategy_simulator.py --start 20260120 --end 20260206 --eod-exit 15:25
 
-  # Custom model path
-  python ml_strategy_simulator.py --start 20260120 --end 20260206 --model options/v10_model.pkl
+  # With high-confidence filter
+  python ml_strategy_simulator.py --start 20260120 --end 20260206 --filter-hc
 """
 import pandas as pd
 import numpy as np
 import joblib
-import importlib
 import sys
 import os
 import argparse
@@ -37,9 +36,12 @@ from datetime import datetime, timedelta
 import warnings
 warnings.filterwarnings('ignore')
 
-# Add project root so we can import signal generators
+# All imports come from this repo
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
+
+from options_signal_generator_v13 import process_new_day
 
 # ═══════════════════════════════════════════════════════════════════════
 # DEFAULTS
@@ -48,77 +50,34 @@ DEFAULT_LOT_SIZE = 65
 DEFAULT_DATA_DIR = "/Users/souravsmacbook/Desktop/python_projects/fin/algo_trading/daily_data/all_intraday_data"
 DEFAULT_EOD_EXIT = "15:20:00"
 
-MODELS_DIR = "/Users/souravsmacbook/Desktop/python_projects/fin/nifty-signal-model/models"
-MODEL_REGISTRY = {
-    'v10': os.path.join(MODELS_DIR, 'v10_model.pkl'),
-    'v11': os.path.join(MODELS_DIR, 'v11_model.pkl'),
-    'v12': os.path.join(MODELS_DIR, 'v12_model.pkl'),
-    'v13': os.path.join(MODELS_DIR, 'v13_model.pkl'),
-}
-DEFAULT_MODEL_VERSION = 'v10'
+MODEL_PATH = os.path.join(REPO_ROOT, 'models', 'v13_model.pkl')
 
 STRADDLE_AWAY = 200
 
 
-def _load_model(model_path=None, model_version=None):
-    """
-    Load model artifacts and dynamically import the matching process_new_day.
-
-    Resolution order:
-      1. If model_path is given, load it and read version from artifacts['version']
-      2. If model_version is given (e.g. 'v12'), look up path in MODEL_REGISTRY
-      3. If both given, model_path wins but model_version overrides auto-detection
-      4. If neither, fall back to DEFAULT_MODEL_VERSION
-    """
-    if model_path is None and model_version is None:
-        model_version = DEFAULT_MODEL_VERSION
-
-    if model_path is None:
-        model_path = MODEL_REGISTRY.get(model_version)
-        if model_path is None:
-            raise ValueError(f"Unknown model version '{model_version}'. "
-                             f"Known: {list(MODEL_REGISTRY.keys())}")
-
-    artifacts = joblib.load(model_path)
-    version = model_version or artifacts.get('version', 'v10')
-
-    module_name = f'options_signal_generator_{version}'
-    module = importlib.import_module(module_name)
-    process_fn = module.process_new_day
-
-    return artifacts, process_fn, version
+def _load_model():
+    if not os.path.exists(MODEL_PATH):
+        raise FileNotFoundError(f"V13 model not found at: {MODEL_PATH}")
+    artifacts = joblib.load(MODEL_PATH)
+    return artifacts
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# ✏️ SIGNAL FILTER — EDIT THIS FUNCTION TO CUSTOMISE FILTERING (line ~56)
+# ✏️ SIGNAL FILTER — EDIT THIS FUNCTION TO CUSTOMISE FILTERING
 # ═══════════════════════════════════════════════════════════════════════
 def apply_signal_filter(signals_df):
-    """Edit the condition below to filter signals before trading."""
-    # return signals_df[
-    #     (((signals_df['final_signal'] == 'BULLISH') & (signals_df['signal_confidence'] == 'high')) |
-    #      ((signals_df['final_signal'] == 'BULLISH') & (signals_df['bear_prob'] <= 0.1))) |
-    #     (((signals_df['final_signal'] == 'BEARISH') & (signals_df['signal_confidence'] == 'high')) |
-    #      ((signals_df['final_signal'] == 'BEARISH') & (signals_df['bull_prob'] <= 0.1)))
-    # ]
-
+    """Filter to high-confidence signals only."""
     return signals_df[
-    (
         (
-            (signals_df["final_signal"] == "BULLISH") & (signals_df["signal_confidence"] == "high")
+            ((signals_df['final_signal'] == 'BULLISH') & (signals_df['signal_confidence'] == 'high'))
+            | ((signals_df['final_signal'] == 'BULLISH') & (signals_df['bear_prob'] <= 0.1) & (signals_df['bull_prob'] >= 0.6))
         )
         | (
-            (signals_df["final_signal"] == "BULLISH") & (signals_df["bear_prob"] <= 0.1) & (signals_df["bull_prob"] >= 0.6)
+            ((signals_df['final_signal'] == 'BEARISH') & (signals_df['signal_confidence'] == 'high'))
+            | ((signals_df['final_signal'] == 'BEARISH') & (signals_df['bull_prob'] <= 0.1) & (signals_df['bear_prob'] >= 0.6))
         )
-    )
-    | (
-        (
-            (signals_df["final_signal"] == "BEARISH") & (signals_df["signal_confidence"] == "high")
-        )
-        | (
-            (signals_df["final_signal"] == "BEARISH") & (signals_df["bull_prob"] <= 0.1) & (signals_df["bear_prob"] >= 0.6)
-        )
-    )
-]
+    ]
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # HELPER FUNCTIONS
@@ -130,7 +89,7 @@ def generate_date_range(start_str, end_str):
     dates = []
     current = start
     while current <= end:
-        if current.weekday() < 5:  # Mon-Fri
+        if current.weekday() < 5:
             dates.append(current.strftime('%Y%m%d'))
         current += timedelta(days=1)
     return dates
@@ -196,7 +155,6 @@ def enter_positions(df, ts, direction, spot, all_strikes):
     positions = []
 
     if direction == 'BULLISH':
-        # Sell 2 lots next OTM PE below spot
         strikes_below = [s for s in all_strikes if s < spot]
         if not strikes_below:
             return []
@@ -205,10 +163,8 @@ def enter_positions(df, ts, direction, spot, all_strikes):
         if pe_sell_price is None:
             return []
 
-        # Buy 1 lot hedge PE at ~half premium
         hedge_strike, hedge_price = find_hedge(df, ts, 'PE', pe_sell_price / 2, pe_sell_strike)
 
-        # Straddle 2 strikes above sold PE (i.e. +100)
         straddle_strike = pe_sell_strike + STRADDLE_AWAY
         strad_ce_price = get_price(df, ts, straddle_strike, 'CE')
         strad_pe_price = get_price(df, ts, straddle_strike, 'PE')
@@ -242,7 +198,6 @@ def enter_positions(df, ts, direction, spot, all_strikes):
             })
 
     else:  # BEARISH
-        # Sell 2 lots next OTM CE above spot
         strikes_above = [s for s in all_strikes if s > spot]
         if not strikes_above:
             return []
@@ -251,10 +206,8 @@ def enter_positions(df, ts, direction, spot, all_strikes):
         if ce_sell_price is None:
             return []
 
-        # Buy 1 lot hedge CE at ~half premium
         hedge_strike, hedge_price = find_hedge(df, ts, 'CE', ce_sell_price / 2, ce_sell_strike)
 
-        # Straddle 2 strikes below sold CE (i.e. -100)
         straddle_strike = ce_sell_strike - STRADDLE_AWAY
         strad_ce_price = get_price(df, ts, straddle_strike, 'CE')
         strad_pe_price = get_price(df, ts, straddle_strike, 'PE')
@@ -294,29 +247,24 @@ def enter_positions(df, ts, direction, spot, all_strikes):
 # MAIN SIMULATION
 # ═══════════════════════════════════════════════════════════════════════
 def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_DIR,
-                   model_path=None, model_version=None,
                    eod_exit=DEFAULT_EOD_EXIT, filter_hc=False):
     """
-    Run the ML signal strategy simulation for a list of dates.
+    Run the V13 signal strategy simulation for a list of dates.
 
     Parameters:
-        date_list     : list of date strings in YYYYMMDD format
-        lot_size      : number of units per lot (default 65)
-        data_dir      : path to directory containing CSV files
-        model_path    : explicit path to model .pkl (auto-detects version from artifacts)
-        model_version : 'v10', 'v11', or 'v12' — looks up path in MODEL_REGISTRY
-                        (ignored if model_path is given, unless version can't be auto-detected)
-        eod_exit      : EOD exit time as HH:MM:SS string (default '15:20:00')
-        filter_hc     : apply signal filter (default False)
+        date_list : list of YYYYMMDD strings
+        lot_size  : units per lot (default 65)
+        data_dir  : path to directory containing CSV files
+        eod_exit  : EOD exit time as HH:MM:SS string (default '15:20:00')
+        filter_hc : apply high-confidence signal filter (default False)
 
     Returns:
         daily_summaries : list of dicts with per-day summary
         all_trades      : list of dicts with every completed trade leg
     """
-    # Load model + dynamically import the correct signal generator
-    print("Loading ML model...")
-    artifacts, process_new_day, version = _load_model(model_path, model_version)
-    print(f"Model: {version}  |  Lot size: {lot_size}  |  EOD exit: {eod_exit}\n")
+    print("Loading V13 model...")
+    artifacts = _load_model()
+    print(f"Model: v13  |  Lot size: {lot_size}  |  EOD exit: {eod_exit}\n")
 
     daily_summaries = []
     all_trades = []
@@ -327,7 +275,6 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
             print(f"\n⚠ CSV not found for {date_str}, skipping.\n")
             continue
 
-        # ── Generate signals ──
         result_df = process_new_day(csv_path, artifacts, verbose=False)
         if result_df is None:
             print(f"\n⚠ Could not process {date_str}, skipping.\n")
@@ -335,7 +282,6 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
 
         signals_df = result_df[result_df['final_signal'] != 'NEUTRAL'].copy()
 
-        # ── Apply custom signal filter if enabled ──
         if filter_hc:
             signals_df = apply_signal_filter(signals_df)
 
@@ -343,21 +289,18 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
             print(f"\n⚠ No signals for {date_str} (after filter), skipping.\n")
             continue
 
-        # ── Load raw option data ──
         df_raw = pd.read_csv(csv_path)
         df_raw['Timestamp'] = pd.to_datetime(df_raw['Timestamp'])
         df_raw = df_raw.sort_values('Timestamp')
         all_strikes = sorted(df_raw['strike'].unique())
         all_timestamps = sorted(df_raw['Timestamp'].unique())
 
-        # Format date for display
         date_display = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
 
         print(f"\n{'═' * 130}")
         print(f"  DATE: {date_display}  |  Signals: {len(signals_df)}")
         print(f"{'═' * 130}")
 
-        # Extract signals
         day_signals = []
         for idx, row in signals_df.iterrows():
             ts = row['timestamp']
@@ -372,14 +315,12 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
                 'bear_prob': row['bear_prob'],
             })
 
-        # Print all signals for this day
         print(f"\n  Signals received:")
         for i, sig in enumerate(day_signals):
             t_str = sig['time'].strftime('%H:%M:%S')
             print(f"    #{i+1}  {t_str}  {sig['signal']:7s} ({sig['conf']:6s})  "
                   f"Spot={sig['spot']:.2f}  P(bull)={sig['bull_prob']:.3f}  P(bear)={sig['bear_prob']:.3f}")
 
-        # ── Simulate trades ──
         current_dir = None
         current_positions = []
         day_completed = []
@@ -395,7 +336,6 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
                 print(f"\n  Signal #{i+1} @ {t_str}: {direction} — SAME direction, DO NOTHING (holding)")
                 continue
 
-            # EXIT existing positions
             if current_positions:
                 reason = f"new {direction} signal @ {t_str}"
                 completed = exit_positions(df_raw, current_positions, ts, reason, lot_size)
@@ -415,7 +355,6 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
                 day_completed.extend(completed)
                 current_positions = []
 
-            # ENTER new positions
             trade_group += 1
             positions = enter_positions(df_raw, ts, direction, spot, all_strikes)
             if not positions:
@@ -426,8 +365,10 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
             current_positions = positions
             current_dir = direction
 
-            net_credit = sum(p['entry_price'] * p['lots'] * lot_size for p in positions if p['direction'] == 'SELL') \
-                       - sum(p['entry_price'] * p['lots'] * lot_size for p in positions if p['direction'] == 'BUY')
+            net_credit = (
+                sum(p['entry_price'] * p['lots'] * lot_size for p in positions if p['direction'] == 'SELL')
+                - sum(p['entry_price'] * p['lots'] * lot_size for p in positions if p['direction'] == 'BUY')
+            )
 
             print(f"\n  ▶ ENTER Group #{trade_group} ({direction}) @ {t_str}  |  Spot = {spot:.2f}")
             print(f"  {'─' * 125}")
@@ -460,9 +401,7 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
             print(f"  {'Group PnL':>84s} {exit_total:>+12,.0f}")
 
             day_completed.extend(completed)
-            current_positions = []
 
-        # ── Day summary ──
         day_pnl = sum(t['pnl_rs'] for t in day_completed)
         n_groups = trade_group
 
@@ -484,13 +423,12 @@ def run_simulation(date_list, lot_size=DEFAULT_LOT_SIZE, data_dir=DEFAULT_DATA_D
 
 
 def print_grand_summary(daily_summaries, all_trades, lot_size):
-    """Print the grand summary of all days."""
     if not daily_summaries:
         print("\n  No days were simulated.")
         return
 
     print(f"\n\n{'█' * 130}")
-    print(f"  GRAND SUMMARY — ML Signal Strategy")
+    print(f"  GRAND SUMMARY — V13 Signal Strategy")
     print(f"  Lot Size: {lot_size} units  |  No Stop-Loss  |  EOD Exit @ 3:20 PM")
     print(f"{'█' * 130}")
 
@@ -536,7 +474,6 @@ def print_grand_summary(daily_summaries, all_trades, lot_size):
     print(f"  Worst day:       {worst_day} (₹{worst_pnl:+,.0f})")
     print(f"  Total trades:    {len(all_trades)} legs across {sum(d['n_trade_groups'] for d in daily_summaries)} groups")
 
-    # Gross profit / loss
     gross_profit = sum(t['pnl_rs'] for t in all_trades if t['pnl_rs'] > 0)
     gross_loss = abs(sum(t['pnl_rs'] for t in all_trades if t['pnl_rs'] < 0))
     profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
@@ -544,7 +481,6 @@ def print_grand_summary(daily_summaries, all_trades, lot_size):
     print(f"  Gross Loss:      ₹{gross_loss:,.0f}")
     print(f"  Profit Factor:   {profit_factor:.2f}")
 
-    # Max drawdown from cumulative PnL
     cum_pnls = []
     c = 0
     for d in daily_summaries:
@@ -576,7 +512,7 @@ def print_grand_summary(daily_summaries, all_trades, lot_size):
 # ═══════════════════════════════════════════════════════════════════════
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
-        description='ML Signal Strategy Simulator — Credit Spread + Straddle',
+        description='V13 Signal Strategy Simulator — Credit Spread + Straddle',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -584,26 +520,23 @@ Examples:
   python ml_strategy_simulator.py --start 20260120 --end 20260206
   python ml_strategy_simulator.py --start 20260120 --end 20260206 --lot-size 75
   python ml_strategy_simulator.py --start 20260203 --end 20260206 --eod-exit 15:25
+  python ml_strategy_simulator.py --start 20260120 --end 20260206 --filter-hc
         """,
     )
     parser.add_argument('--date', type=str, help='Single date in YYYYMMDD format')
-    parser.add_argument('--start', type=str, help='Start date in YYYYMMDD format (used with --end)')
-    parser.add_argument('--end', type=str, help='End date in YYYYMMDD format (used with --start)')
+    parser.add_argument('--start', type=str, help='Start date in YYYYMMDD format')
+    parser.add_argument('--end', type=str, help='End date in YYYYMMDD format')
     parser.add_argument('--lot-size', type=int, default=DEFAULT_LOT_SIZE,
                         help=f'Units per lot (default: {DEFAULT_LOT_SIZE})')
     parser.add_argument('--data-dir', type=str, default=DEFAULT_DATA_DIR,
                         help='Path to directory with CSV files')
-    parser.add_argument('--model', type=str, default=None,
-                        help='Explicit path to model .pkl file')
-    parser.add_argument('--model-version', type=str, default=None,
-                        choices=['v10', 'v11', 'v12', 'v13'],
-                        help='Model version to use (default: v10). Ignored if --model is given.')
     parser.add_argument('--eod-exit', type=str, default='15:20',
                         help='EOD exit time in HH:MM format (default: 15:20)')
+    parser.add_argument('--filter-hc', action='store_true',
+                        help='Apply high-confidence signal filter')
 
     args = parser.parse_args()
 
-    # Build date list
     if args.date:
         date_list = [args.date]
     elif args.start and args.end:
@@ -611,23 +544,16 @@ Examples:
     else:
         parser.error("Please provide either --date or both --start and --end")
 
-    # Normalize eod_exit
     eod_exit = args.eod_exit
-    if len(eod_exit) == 5:  # HH:MM
+    if len(eod_exit) == 5:
         eod_exit += ':00'
-
-    print(f"  Dates to simulate: {len(date_list)} weekdays from {date_list[0]} to {date_list[-1]}")
-    print(f"  Lot size: {args.lot_size}  |  EOD exit: {eod_exit[:5]}")
-    print()
 
     daily_summaries, all_trades = run_simulation(
         date_list=date_list,
         lot_size=args.lot_size,
         data_dir=args.data_dir,
-        model_path=args.model,
-        model_version=args.model_version,
         eod_exit=eod_exit,
+        filter_hc=args.filter_hc,
     )
 
     print_grand_summary(daily_summaries, all_trades, args.lot_size)
-
