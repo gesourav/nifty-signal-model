@@ -1279,7 +1279,10 @@ def train_v13_model(data_dir, n_test_days=4, save_path='models/v13_model.pkl',
     if len(all_dates) <= n_test_days:
         raise ValueError(f"Only {len(all_dates)} dates — need more than {n_test_days}")
 
-    test_date_set = set(all_dates[-n_test_days:])
+    if n_test_days > 0:
+        test_date_set = set(all_dates[-n_test_days:])
+    else:
+        test_date_set = set()
     train_candidates = [(d, f, v) for d, f, v in all_file_info if d not in test_date_set]
     train_file_info = train_candidates[-max_train:]
     test_file_info = [(d, f, v) for d, f, v in all_file_info if d in test_date_set]
@@ -1287,7 +1290,7 @@ def train_v13_model(data_dir, n_test_days=4, save_path='models/v13_model.pkl',
     if verbose:
         print(f"         Training: {len(train_file_info)} days "
               f"({train_file_info[0][0]} to {train_file_info[-1][0]})")
-        print(f"         Test: {sorted(test_date_set)}")
+        print(f"         Test: {sorted(test_date_set) if test_date_set else 'none (production mode)'}")
 
     # Step 3: Process files
     if verbose:

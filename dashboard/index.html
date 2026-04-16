@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIFTY Options Dashboard</title>
+<script src="https://cdn.plot.ly/plotly-2.35.0.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg0:#080b12;--bg1:#0d1117;--bg2:#161b22;--bg3:#21262d;
+  --bdr:#30363d;--txt:#e6edf3;--txt2:#8b949e;
+  --blue:#58a6ff;--green:#3fb950;--red:#f85149;
+  --yellow:#d29922;--purple:#bc8cff;--cyan:#39d2c0;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:var(--bg0);color:var(--txt);overflow-x:hidden}
+
+/* ── Header ──────────────────────────────────────────── */
+.hdr{background:var(--bg2);border-bottom:1px solid var(--bdr);padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:100}
+.hdr h1{font-size:16px;font-weight:700;color:var(--blue);white-space:nowrap}
+.hdr .sep{width:1px;height:24px;background:var(--bdr)}
+.ctrl{display:flex;align-items:center;gap:6px}
+.ctrl label{font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.5px}
+.ctrl select,.ctrl input[type=text]{background:var(--bg1);border:1px solid var(--bdr);color:var(--txt);padding:5px 10px;border-radius:6px;font-size:13px;outline:none}
+.ctrl select:focus,.ctrl input:focus{border-color:var(--blue)}
+.ctrl select{cursor:pointer}
+.stats{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.pill{background:var(--bg1);border:1px solid var(--bdr);border-radius:6px;padding:4px 12px;font-size:12px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.pill .lbl{color:var(--txt2);font-size:10px;text-transform:uppercase}
+.pill .val{font-weight:600;font-variant-numeric:tabular-nums}
+.pill .up{color:var(--green)}.pill .dn{color:var(--red)}
+
+/* ── Layout ──────────────────────────────────────────── */
+.container{max-width:1440px;margin:0 auto;padding:16px 20px 40px}
+.row{display:grid;gap:16px;margin-bottom:16px}
+.row.full{grid-template-columns:1fr}
+.row.half{grid-template-columns:1fr 1fr}
+@media(max-width:960px){.row.half{grid-template-columns:1fr}}
+
+/* ── Card ────────────────────────────────────────────── */
+.card{background:var(--bg2);border:1px solid var(--bdr);border-radius:10px;overflow:hidden;position:relative}
+.card-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--bdr);flex-wrap:wrap;gap:8px}
+.card-hdr h2{font-size:13px;font-weight:600;color:var(--txt2);text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+.card-hdr .cc{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.card-hdr select{background:var(--bg1);border:1px solid var(--bdr);color:var(--txt);padding:3px 8px;border-radius:4px;font-size:11px;cursor:pointer}
+.chart-box{height:340px;padding:4px}
+
+/* ── Buttons / chips / checkboxes ────────────────────── */
+.btn{background:var(--blue);color:#fff;border:none;padding:5px 12px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{opacity:.85}
+.btn.danger{background:var(--red)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;padding:6px 14px;min-height:0}
+.chips:empty{display:none}
+.chip{display:flex;align-items:center;gap:5px;background:var(--bg3);border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600}
+.chip .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.chip button{background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;line-height:1;padding:0 0 0 2px}
+.chk{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--txt2);cursor:pointer;white-space:nowrap;user-select:none}
+.chk input{accent-color:var(--cyan);cursor:pointer}
+
+/* ── OI slider ───────────────────────────────────────── */
+.slider-wrap{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--bdr)}
+.slider-wrap .edge{font-size:11px;color:var(--txt2);white-space:nowrap;min-width:42px}
+.slider-wrap .edge.r{text-align:right}
+.slider-wrap input[type=range]{flex:1;-webkit-appearance:none;height:5px;background:var(--bg3);border-radius:3px;outline:none;cursor:pointer}
+.slider-wrap input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--cyan);border:2px solid var(--bg0);cursor:pointer}
+.time-badge{background:var(--bg1);border:1px solid var(--bdr);border-radius:4px;padding:2px 10px;font-size:13px;font-weight:700;color:var(--cyan);min-width:52px;text-align:center}
+
+/* ── Loading ─────────────────────────────────────────── */
+.loading-overlay{position:absolute;inset:0;background:rgba(8,11,18,.7);display:flex;align-items:center;justify-content:center;z-index:10;border-radius:10px}
+.spinner{width:28px;height:28px;border:3px solid var(--bg3);border-top-color:var(--cyan);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none!important}
+.placeholder{display:flex;align-items:center;justify-content:center;height:100%;color:var(--txt2);font-size:13px;font-style:italic}
+</style>
+</head>
+<body>
+
+<!-- ═══ Header ═══ -->
+<header class="hdr">
+  <h1>NIFTY Options Dashboard</h1>
+  <div class="sep"></div>
+  <div class="ctrl"><label>Date</label><input type="text" id="date-picker" placeholder="Pick a date…" style="width:130px"></div>
+  <div class="ctrl"><label>Expiry</label><select id="sel-expiry" disabled><option value="">—</option></select></div>
+  <div class="stats" id="stats-bar"></div>
+</header>
+
+<main class="container">
+
+  <!-- ═══ 1. Option Price Chart (multi-strike, dual Y-axis) ═══ -->
+  <div class="row full">
+    <div class="card" id="card-price">
+      <div class="card-hdr">
+        <h2>Option Prices</h2>
+        <div class="cc">
+          <select id="p-strike" disabled></select>
+          <select id="p-type"><option value="CE">CE</option><option value="PE">PE</option></select>
+          <button class="btn" id="btn-p-add" disabled>+ Add</button>
+          <div class="sep" style="height:18px;margin:0 4px"></div>
+          <label class="chk"><input type="checkbox" id="chk-vwap"> VWAP</label>
+          <label class="chk"><input type="checkbox" id="chk-spot" checked> Spot</label>
+          <button class="btn danger" id="btn-p-clear" style="font-size:10px;padding:3px 8px">Clear</button>
+        </div>
+      </div>
+      <div class="chips" id="p-chips"></div>
+      <div class="chart-box" id="chart-price" style="height:420px"><div class="placeholder">Select a date, then add strike+type combos</div></div>
+    </div>
+  </div>
+
+  <!-- ═══ 2. PCR  |  3. Greeks Timeline ═══ -->
+  <div class="row half">
+    <div class="card" id="card-pcr">
+      <div class="card-hdr"><h2>Put-Call Ratio</h2></div>
+      <div class="chart-box" id="chart-pcr"><div class="placeholder">—</div></div>
+    </div>
+    <div class="card" id="card-greeks">
+      <div class="card-hdr">
+        <h2>Greeks Timeline</h2>
+        <div class="cc">
+          <select id="g-metric"><option value="implied_volatility">IV</option><option value="delta">Delta</option><option value="gamma">Gamma</option></select>
+          <select id="g-strike" disabled></select>
+          <select id="g-type"><option value="CE">CE</option><option value="PE">PE</option></select>
+          <button class="btn" id="btn-g-add" disabled>+ Add</button>
+          <button class="btn danger" id="btn-g-clear" style="font-size:10px;padding:3px 8px">Clear</button>
+        </div>
+      </div>
+      <div class="chips" id="g-chips"></div>
+      <div class="chart-box" id="chart-greeks"><div class="placeholder">Pick a greek, strike & type</div></div>
+    </div>
+  </div>
+
+  <!-- ═══ 4. OI Snapshot with timeline slider ═══ -->
+  <div class="row full">
+    <div class="card" id="card-oi">
+      <div class="card-hdr">
+        <h2 id="oi-title">OI Change</h2>
+        <div class="cc">
+          <select id="sel-oi-view"><option value="chg">OI Change</option><option value="abs">Absolute OI</option></select>
+          <select id="sel-oi-range"><option value="500">±500</option><option value="1000" selected>±1000</option><option value="1500">±1500</option><option value="2000">±2000</option><option value="99999">All</option></select>
+        </div>
+      </div>
+      <div class="chart-box" id="chart-oi" style="height:380px"><div class="placeholder">—</div></div>
+      <div class="slider-wrap">
+        <span class="edge" id="sl-start">--:--</span>
+        <input type="range" id="time-slider" min="0" max="0" value="0" disabled>
+        <span class="edge r" id="sl-end">--:--</span>
+        <div class="time-badge" id="time-display">--:--</div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+/* ── Helpers ──────────────────────────────────────────────────────────────── */
+
+const $ = id => document.getElementById(id);
+const api = async p => { const r = await fetch('/api'+p); if(!r.ok) throw new Error(r.status); return r.json(); };
+const COLORS = ['#3fb950','#f85149','#d29922','#bc8cff','#39d2c0','#f778ba','#79c0ff','#56d364','#ff7b72','#e3b341','#58a6ff'];
+let pColorIdx = 0, gColorIdx = 0;
+const nextPColor = () => COLORS[pColorIdx++ % COLORS.length];
+const nextGColor = () => COLORS[gColorIdx++ % COLORS.length];
+
+const plotCfg = { responsive: true, displayModeBar: false };
+const base = () => ({
+  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'#0d1117',
+  font:{family:'-apple-system,sans-serif',color:'#c9d1d9',size:11},
+  margin:{l:58,r:58,t:8,b:35},
+  xaxis:{gridcolor:'rgba(48,54,61,0.4)',linecolor:'#30363d',tickfont:{size:10}},
+  yaxis:{gridcolor:'rgba(48,54,61,0.4)',linecolor:'#30363d',tickfont:{size:10}},
+  legend:{bgcolor:'rgba(0,0,0,0)',font:{color:'#8b949e',size:10},orientation:'h',y:1.13},
+  hovermode:'x unified',
+});
+
+function showLoad(id){const c=$(id);let o=c.querySelector('.loading-overlay');if(!o){o=document.createElement('div');o.className='loading-overlay';o.innerHTML='<div class="spinner"></div>';c.appendChild(o);}o.classList.remove('hidden');}
+function hideLoad(id){const o=$(id)?.querySelector('.loading-overlay');if(o)o.classList.add('hidden');}
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms);};}
+
+function formatOITick(val) {
+  const a = Math.abs(val);
+  if (a >= 1e5) return (val/1e5).toFixed(1)+'L';
+  if (a >= 1e3) return (val/1e3).toFixed(1)+'K';
+  return val.toFixed(0);
+}
+
+/* ── State ────────────────────────────────────────────────────────────────── */
+
+const S = {
+  date:null, meta:null, expiry:null, timestamps:[],
+  spotData:null,
+  pSeries:[], // {key,strike,type,color}
+  gSeries:[], // {key,strike,type,greek,label,color}
+};
+const cache = { price:{}, vwap:{}, greek:{} };
+
+/* ── Init ─────────────────────────────────────────────────────────────────── */
+
+(async()=>{
+  const dates = await api('/dates');
+  const latest = dates[dates.length-1];
+  flatpickr($('date-picker'),{
+    dateFormat:'Y-m-d', theme:'dark',
+    enable:dates, defaultDate:latest,
+    onChange:([d])=>{
+      if(!d) return;
+      const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0');
+      loadDate(`${y}-${m}-${day}`);
+    }
+  });
+  if(latest) loadDate(latest);
+})();
+
+/* ── Load date ────────────────────────────────────────────────────────────── */
+
+async function loadDate(date){
+  S.date=date;
+  clearPrice(); clearGreeks();
+  Object.keys(cache).forEach(k=>{cache[k]={};});
+  S.spotData=null; S.meta=null;
+
+  // Reset all charts to blank
+  ['chart-price','chart-pcr','chart-greeks','chart-oi'].forEach(id=>{
+    Plotly.purge(id);
+    $(id).innerHTML='<div class="placeholder">Loading…</div>';
+  });
+  $('stats-bar').innerHTML='';
+  $('time-display').textContent='--:--';
+
+  try{
+    S.meta = await api('/metadata/'+date);
+  }catch(e){
+    ['chart-price','chart-pcr','chart-greeks','chart-oi'].forEach(id=>{
+      $(id).innerHTML=`<div class="placeholder">No data for ${date}</div>`;
+    });
+    return;
+  }
+  populateExpiries();
+  populateStrikes();
+  setupSlider();
+  renderStats();
+
+  try{ S.spotData = await api('/spot/'+date); }catch(e){ console.error('spot',e); }
+
+  // Load all charts in parallel, each independently handled
+  await Promise.allSettled([loadPCR(), loadOI()]);
+}
+
+function populateExpiries(){
+  const sel=$('sel-expiry');
+  sel.innerHTML='<option value="all">All Expiries</option>';
+  S.meta.expiries.forEach(e=>{const o=document.createElement('option');o.value=e;o.textContent=e;sel.appendChild(o);});
+  sel.disabled=false; sel.value=S.meta.expiries[0]||'all'; S.expiry=sel.value;
+}
+
+function populateStrikes(){
+  const spot=S.meta.spot.close||S.meta.spot.open;
+  const sorted=[...S.meta.strikes].sort((a,b)=>Math.abs(a-spot)-Math.abs(b-spot));
+  ['p-strike','g-strike'].forEach(id=>{
+    const sel=$(id); sel.innerHTML='';
+    sorted.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s+(Math.abs(s-spot)<=100?' ★':'');sel.appendChild(o);});
+    sel.disabled=false;
+  });
+  $('btn-p-add').disabled=false;
+  $('btn-g-add').disabled=false;
+}
+
+function setupSlider(){
+  S.timestamps=S.meta.timestamps;
+  const sl=$('time-slider');
+  sl.max=S.timestamps.length-1; sl.value=S.timestamps.length-1; sl.disabled=false;
+  $('sl-start').textContent=S.timestamps[0]||'--:--';
+  $('sl-end').textContent=S.timestamps[S.timestamps.length-1]||'--:--';
+  updateTimeLabel();
+}
+function updateTimeLabel(){$('time-display').textContent=S.timestamps[$('time-slider').value]||'--:--';}
+
+function renderStats(){
+  const sp=S.meta.spot, chg=sp.close-sp.open, pct=((chg/sp.open)*100).toFixed(2);
+  const cls=chg>=0?'up':'dn', arr=chg>=0?'▲':'▼';
+  const dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const monNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const dt=new Date(S.date); const dayLabel=dayNames[dt.getDay()]+', '+dt.getDate()+' '+monNames[dt.getMonth()];
+  $('oi-title').textContent='OI Change on '+dayLabel;
+  $('stats-bar').innerHTML=`
+    <div class="pill"><span class="lbl">Open</span><span class="val">${sp.open?.toFixed(2)}</span></div>
+    <div class="pill"><span class="lbl">High</span><span class="val">${sp.high?.toFixed(2)}</span></div>
+    <div class="pill"><span class="lbl">Low</span><span class="val">${sp.low?.toFixed(2)}</span></div>
+    <div class="pill"><span class="lbl">Close</span><span class="val">${sp.close?.toFixed(2)}</span></div>
+    <div class="pill"><span class="lbl">Chg</span><span class="val ${cls}">${arr} ${Math.abs(chg).toFixed(2)} (${pct}%)</span></div>`;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════ */
+/*  1. OPTION PRICE CHART                                                    */
+/* ══════════════════════════════════════════════════════════════════════════ */
+
+async function addPriceSeries(){
+  const strike=$('p-strike').value, typ=$('p-type').value;
+  const key=`${parseInt(strike)}_${typ}`;
+  if(S.pSeries.find(s=>s.key===key)) return;
+  const color=nextPColor();
+  S.pSeries.push({key,strike,type:typ,color});
+  showLoad('card-price');
+  try{
+    const [priceD,vwapD] = await Promise.all([
+      api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${strike}&types=${typ}&metric=last_price`),
+      api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${strike}&types=${typ}&metric=average_price`),
+    ]);
+    if(priceD[key]) cache.price[key]=priceD[key];
+    if(vwapD[key]) cache.vwap[key]=vwapD[key];
+  }catch(e){console.error(e);}
+  renderPriceChart();
+  renderPriceChips();
+  hideLoad('card-price');
+}
+
+function removePriceSeries(idx){
+  const s=S.pSeries.splice(idx,1)[0];
+  if(s){delete cache.price[s.key]; delete cache.vwap[s.key];}
+  renderPriceChips();
+  if(!S.pSeries.length && !$('chk-spot').checked){Plotly.purge('chart-price');$('chart-price').innerHTML='<div class="placeholder">Add strike+type combos above</div>';}
+  else renderPriceChart();
+}
+
+function clearPrice(){
+  S.pSeries=[]; pColorIdx=0;
+  cache.price={}; cache.vwap={};
+  renderPriceChips();
+  Plotly.purge('chart-price');
+  $('chart-price').innerHTML='<div class="placeholder">Add strike+type combos above</div>';
+}
+
+function renderPriceChips(){
+  $('p-chips').innerHTML=S.pSeries.map((s,i)=>
+    `<div class="chip"><span class="dot" style="background:${s.color}"></span>${s.key.replace('_',' ')}<button onclick="removePriceSeries(${i})">×</button></div>`
+  ).join('');
+}
+
+function renderPriceChart(){
+  const traces=[];
+
+  S.pSeries.forEach(s=>{
+    const d=cache.price[s.key];
+    if(d) traces.push({x:d.times,y:d.values,type:'scatter',mode:'lines',name:s.key.replace('_',' '),
+      line:{color:s.color,width:2},yaxis:'y',hovertemplate:'₹%{y:.2f}'});
+    if($('chk-vwap').checked){
+      const v=cache.vwap[s.key];
+      if(v) traces.push({x:v.times,y:v.values,type:'scatter',mode:'lines',name:s.key.replace('_',' ')+' VWAP',
+        line:{color:s.color,width:1.5,dash:'dot'},yaxis:'y',hovertemplate:'₹%{y:.2f}'});
+    }
+  });
+
+  if($('chk-spot').checked && S.spotData){
+    traces.push({x:S.spotData.times,y:S.spotData.prices,type:'scatter',mode:'lines',name:'NIFTY50 Spot',
+      line:{color:'#58a6ff',width:1.5,dash:'solid'},yaxis:'y2',hovertemplate:'%{y:.2f}',opacity:0.7});
+  }
+
+  const layout={
+    ...base(),
+    yaxis:{...base().yaxis, title:'Option Price (₹)', side:'left'},
+    yaxis2:{...base().yaxis, title:'NIFTY50 Spot', overlaying:'y', side:'right', showgrid:false,
+      autorange:true, tickfont:{size:10,color:'#58a6ff'},titlefont:{color:'#58a6ff'}},
+  };
+  if(!traces.length){Plotly.purge('chart-price');$('chart-price').innerHTML='<div class="placeholder">Add strike+type combos above</div>';return;}
+  Plotly.newPlot('chart-price',traces,layout,plotCfg);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════ */
+/*  2. PCR CHART                                                             */
+/* ══════════════════════════════════════════════════════════════════════════ */
+
+async function loadPCR(){
+  showLoad('card-pcr');
+  try{
+    const d=await api('/pcr/'+S.date+'?expiry='+S.expiry);
+    const layout={...base(),
+      yaxis:{...base().yaxis,title:'Ratio'},
+      shapes:[{type:'line',x0:d.times[0],x1:d.times[d.times.length-1],y0:1,y1:1,
+        line:{color:'rgba(139,148,158,0.3)',dash:'dash',width:1}}]};
+    Plotly.newPlot('chart-pcr',[
+      {x:d.times,y:d.oi_pcr,type:'scatter',mode:'lines',name:'OI PCR',line:{color:'#d29922',width:2},hovertemplate:'%{y:.3f}'},
+      {x:d.times,y:d.vol_pcr,type:'scatter',mode:'lines',name:'Vol PCR',line:{color:'#bc8cff',width:2},hovertemplate:'%{y:.3f}'},
+    ],layout,plotCfg);
+  }catch(e){console.error('PCR',e);$('chart-pcr').innerHTML='<div class="placeholder">Failed to load PCR</div>';}
+  hideLoad('card-pcr');
+}
+
+/* ══════════════════════════════════════════════════════════════════════════ */
+/*  3. GREEKS TIMELINE                                                       */
+/* ══════════════════════════════════════════════════════════════════════════ */
+
+async function addGreeksSeries(){
+  const greek=$('g-metric').value, strike=$('g-strike').value, typ=$('g-type').value;
+  const cacheKey=`${greek}_${parseInt(strike)}_${typ}`;
+  const seriesKey=`${parseInt(strike)}_${typ}`;
+  if(S.gSeries.find(s=>s.cacheKey===cacheKey)) return;
+  const label=$('g-metric').selectedOptions[0].text;
+  const color=nextGColor();
+  S.gSeries.push({cacheKey,seriesKey,strike,type:typ,greek,label,color});
+  showLoad('card-greeks');
+  try{
+    const d=await api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${strike}&types=${typ}&metric=${greek}`);
+    if(d[seriesKey]) cache.greek[cacheKey]=d[seriesKey];
+  }catch(e){console.error(e);}
+  renderGreeksChart();
+  renderGreekChips();
+  hideLoad('card-greeks');
+}
+
+function removeGreeksSeries(idx){
+  const s=S.gSeries.splice(idx,1)[0];
+  if(s) delete cache.greek[s.cacheKey];
+  renderGreekChips();
+  if(!S.gSeries.length){Plotly.purge('chart-greeks');$('chart-greeks').innerHTML='<div class="placeholder">Pick a greek, strike & type</div>';}
+  else renderGreeksChart();
+}
+
+function clearGreeks(){
+  S.gSeries=[]; gColorIdx=0; cache.greek={};
+  renderGreekChips();
+  Plotly.purge('chart-greeks');
+  $('chart-greeks').innerHTML='<div class="placeholder">Pick a greek, strike & type</div>';
+}
+
+function renderGreekChips(){
+  $('g-chips').innerHTML=S.gSeries.map((s,i)=>
+    `<div class="chip"><span class="dot" style="background:${s.color}"></span>${s.label} ${s.seriesKey.replace('_',' ')}<button onclick="removeGreeksSeries(${i})">×</button></div>`
+  ).join('');
+}
+
+function renderGreeksChart(){
+  const traces=S.gSeries.map(s=>{
+    const d=cache.greek[s.cacheKey]; if(!d) return null;
+    return{x:d.times,y:d.values,type:'scatter',mode:'lines',
+      name:`${s.label} ${s.seriesKey.replace('_',' ')}`,
+      line:{color:s.color,width:2},hovertemplate:'%{y:.4f}'};
+  }).filter(Boolean);
+  if(!traces.length) return;
+  Plotly.newPlot('chart-greeks',traces,{...base(),yaxis:{...base().yaxis,title:'Value'}},plotCfg);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════ */
+/*  4. OI SNAPSHOT CHART + TIMELINE SLIDER                                   */
+/* ══════════════════════════════════════════════════════════════════════════ */
+
+async function loadOI(){
+  const time=S.timestamps[parseInt($('time-slider').value)];
+  if(!time||!S.date||!S.meta) return;
+  showLoad('card-oi');
+  try{
+    const d=await api(`/oi_dist/${S.date}?expiry=${S.expiry}&time=${time}`);
+    if(!d.strikes||!d.strikes.length){$('chart-oi').innerHTML='<div class="placeholder">No OI data for this time</div>';hideLoad('card-oi');return;}
+
+    const isChg=$('sel-oi-view').value==='chg';
+    const range=parseInt($('sel-oi-range').value);
+    const spot=d.spot||S.meta.spot.close;
+
+    const filtered=[];
+    for(let i=0;i<d.strikes.length;i++){
+      if(Math.abs(d.strikes[i]-spot)<=range){
+        filtered.push({
+          label:String(parseInt(d.strikes[i])),
+          ce:isChg?d.ce_oi_change[i]:d.ce_oi[i],
+          pe:isChg?d.pe_oi_change[i]:d.pe_oi[i],
+        });
+      }
+    }
+    const labels=filtered.map(f=>f.label);
+    const ceVals=filtered.map(f=>f.ce);
+    const peVals=filtered.map(f=>f.pe);
+
+    const shapes=[], annotations=[];
+    if(spot){
+      const nearest=labels.reduce((best,l)=>Math.abs(parseInt(l)-spot)<Math.abs(parseInt(best)-spot)?l:best,labels[0]);
+      shapes.push({type:'line',x0:nearest,x1:nearest,y0:0,y1:1,yref:'paper',
+        line:{color:'rgba(200,200,200,0.6)',dash:'dot',width:1}});
+      annotations.push({x:nearest,y:1.02,yref:'paper',text:`NIFTY ${spot}`,showarrow:false,
+        font:{color:'#e6edf3',size:11},yanchor:'bottom',bgcolor:'rgba(22,27,34,0.85)',borderpad:3});
+    }
+    if(d.max_pain&&isChg){
+      const mpL=String(parseInt(d.max_pain));
+      if(labels.includes(mpL)) annotations.push({x:mpL,y:1.02,yref:'paper',text:`MaxPain ${mpL}`,showarrow:false,
+        font:{color:'#d29922',size:9},yanchor:'bottom',xanchor:'left'});
+    }
+
+    const yTitle=isChg?'Call / Put OI Change':'Open Interest';
+    const el=$('chart-oi');
+    el.innerHTML='';
+    Plotly.newPlot(el,[
+      {x:labels,y:ceVals,type:'bar',name:'Call OI'+(isChg?' chg':''),marker:{color:'rgba(248,81,73,0.75)'},
+        hovertemplate:'Strike %{x}<br>%{y:,.0f}<extra></extra>'},
+      {x:labels,y:peVals,type:'bar',name:'Put OI'+(isChg?' chg':''),marker:{color:'rgba(63,185,80,0.75)'},
+        hovertemplate:'Strike %{x}<br>%{y:,.0f}<extra></extra>'},
+    ],{
+      paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'#0d1117',
+      font:{family:'-apple-system,sans-serif',color:'#c9d1d9',size:11},
+      margin:{l:60,r:20,t:28,b:55},
+      barmode:'group', bargap:0.25, bargroupgap:0.1,
+      xaxis:{tickangle:-45,tickfont:{size:9},gridcolor:'rgba(48,54,61,0.4)'},
+      yaxis:{title:yTitle,tickformat:'~s',gridcolor:'rgba(48,54,61,0.4)',tickfont:{size:10}},
+      legend:{bgcolor:'rgba(0,0,0,0)',font:{color:'#8b949e',size:10},orientation:'h',y:1.15},
+      hovermode:'x unified', shapes, annotations,
+    },{responsive:true,displayModeBar:false});
+
+  }catch(e){console.error('OI load error:',e);$('chart-oi').innerHTML='<div class="placeholder">Error loading OI</div>';}
+  hideLoad('card-oi');
+}
+
+/* ══════════════════════════════════════════════════════════════════════════ */
+/*  EVENT BINDINGS                                                           */
+/* ══════════════════════════════════════════════════════════════════════════ */
+
+$('sel-expiry').addEventListener('change',e=>{
+  S.expiry=e.target.value;
+  if(!S.meta||!S.date) return;
+  loadPCR(); loadOI();
+  if(S.pSeries.length){cache.price={};cache.vwap={};reloadAllPriceSeries();}
+  if(S.gSeries.length){cache.greek={};reloadAllGreekSeries();}
+});
+
+async function reloadAllPriceSeries(){
+  showLoad('card-price');
+  for(const s of S.pSeries){
+    const [priceD,vwapD]=await Promise.all([
+      api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${s.strike}&types=${s.type}&metric=last_price`),
+      api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${s.strike}&types=${s.type}&metric=average_price`),
+    ]);
+    if(priceD[s.key]) cache.price[s.key]=priceD[s.key];
+    if(vwapD[s.key]) cache.vwap[s.key]=vwapD[s.key];
+  }
+  renderPriceChart(); hideLoad('card-price');
+}
+
+async function reloadAllGreekSeries(){
+  showLoad('card-greeks');
+  for(const s of S.gSeries){
+    const d=await api(`/option_ts/${S.date}?expiry=${S.expiry}&strikes=${s.strike}&types=${s.type}&metric=${s.greek}`);
+    if(d[s.seriesKey]) cache.greek[s.cacheKey]=d[s.seriesKey];
+  }
+  renderGreeksChart(); hideLoad('card-greeks');
+}
+
+const debouncedOI=debounce(()=>{if(S.meta&&S.date)loadOI();},120);
+$('time-slider').addEventListener('input',()=>{updateTimeLabel();debouncedOI();});
+$('sel-oi-view').addEventListener('change',()=>{if(S.meta&&S.date)loadOI();});
+$('sel-oi-range').addEventListener('change',()=>{if(S.meta&&S.date)loadOI();});
+
+$('btn-p-add').addEventListener('click',addPriceSeries);
+$('btn-p-clear').addEventListener('click',clearPrice);
+$('chk-vwap').addEventListener('change',renderPriceChart);
+$('chk-spot').addEventListener('change',renderPriceChart);
+
+$('btn-g-add').addEventListener('click',addGreeksSeries);
+$('btn-g-clear').addEventListener('click',clearGreeks);
+</script>
+</body>
+</html>
