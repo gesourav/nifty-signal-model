@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .DS_Store
 CLAUDE.md
+.env
+temp_files/sessions.txt
+temp_files/999999999_nifty_iv_data.csv

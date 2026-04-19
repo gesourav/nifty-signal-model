@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Layer1 Backtest Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">L1</span>
+      <div>
+        <h1>Layer1 Backtest Dashboard</h1>
+        <p class="sub">Replay a Nifty intraday day · see what the model saw at 10:30 · monitor flags as it plays out</p>
+      </div>
+    </div>
+    <div class="session-pill-wrap">
+      <div class="session-pill" id="sessionPill" hidden>
+        <span class="dot"></span>
+        <span id="sessionDate">—</span>
+        <span class="sep">·</span>
+        <span id="sessionPred">—</span>
+      </div>
+      <button class="btn-change" id="changeCsvBtn" title="Upload a different CSV">
+        ↻ Change CSV
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="signal">Signal Analysis</button>
+    <button class="tab" data-tab="spot">Spot &amp; ORB</button>
+    <button class="tab" data-tab="flow">Options Flow</button>
+    <button class="tab" data-tab="straddle">Straddle Builder</button>
+    <button class="tab" data-tab="monitor">Trade Monitor</button>
+  </nav>
+
+  <main>
+    <!-- ── Signal Analysis (default landing) ─────────────────────────── -->
+    <section class="tabpanel active" id="tab-signal">
+      <div class="upload-card" id="uploadCard">
+        <div class="upload-inner">
+          <div class="upload-icon">⤴</div>
+          <h2>Upload a Nifty IV CSV</h2>
+          <p>Format: <code>YYYYMMDD_nifty_iv_data.csv</code></p>
+          <label class="file-btn">
+            <input type="file" id="fileInput" accept=".csv" />
+            <span>Choose file</span>
+          </label>
+          <p class="hint">Or drop one anywhere on this card</p>
+        </div>
+      </div>
+
+      <div id="signalContent" hidden>
+        <div class="grid-2">
+          <div class="card prediction-card">
+            <div class="card-title">Prediction at 10:30</div>
+            <div class="pred-class" id="predClass">—</div>
+            <div class="pred-conf">
+              <span id="predConfPct">—</span> confidence
+            </div>
+            <div class="pred-bars" id="predBars"></div>
+            <div class="pred-signal" id="predSignal">—</div>
+          </div>
+
+          <div class="card narrative-card">
+            <div class="card-title">Why? (LLM narrative)</div>
+            <div class="narrative" id="narrative">Loading…</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">Key Market Signals @ 10:30</div>
+            <div class="kv-grid" id="keySignals"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Top Model Features (by importance)</div>
+            <div class="features-list" id="topFeatures"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Spot + ORB ─────────────────────────────────────────────────── -->
+    <section class="tabpanel" id="tab-spot">
+      <div class="card chart-card">
+        <div class="card-title">Spot price &amp; Opening Range (09:15–09:30)</div>
+        <div id="chart-spot" class="chart"></div>
+        <div class="legend-row" id="spotLegend"></div>
+      </div>
+    </section>
+
+    <!-- ── Options Flow ───────────────────────────────────────────────── -->
+    <section class="tabpanel" id="tab-flow">
+      <div class="card chart-card">
+        <div class="card-title">ATM Straddle % of Spot</div>
+        <div id="chart-straddle" class="chart small"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card chart-card">
+          <div class="card-title">ATM IV Average</div>
+          <div id="chart-iv" class="chart small"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="card-title">PCR (OI)</div>
+          <div id="chart-pcr" class="chart small"></div>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-title">OI Imbalance (Put OI − Call OI normalised)</div>
+        <div id="chart-oi" class="chart small"></div>
+      </div>
+    </section>
+
+    <!-- ── Straddle Builder ───────────────────────────────────────────── -->
+    <section class="tabpanel" id="tab-straddle">
+      <div class="card">
+        <div class="card-title">Pick a strike</div>
+        <div class="straddle-controls">
+          <label>Strike:
+            <input type="number" id="strikeInput" placeholder="e.g. 24500" />
+          </label>
+          <button class="btn-primary" id="strikeGo">Build straddle</button>
+          <span class="hint" id="strikeAtm"></span>
+        </div>
+      </div>
+
+      <div class="card chart-card" id="straddleChartCard" hidden>
+        <div class="card-title">Premium curves &amp; sell P&amp;L (per lot of 1)</div>
+        <div id="chart-straddleLegs" class="chart"></div>
+        <div id="chart-straddlePnl" class="chart small"></div>
+      </div>
+    </section>
+
+    <!-- ── Trade Monitor ──────────────────────────────────────────────── -->
+    <section class="tabpanel" id="tab-monitor">
+      <div class="monitor-skip" id="monitorSkip" hidden>
+        <p>The model emitted <strong>SKIP</strong> for this day — there is no trade to monitor.</p>
+      </div>
+
+      <div id="monitorContent" hidden>
+        <div class="grid-2">
+          <div class="card position-card">
+            <div class="card-title">Position</div>
+            <div class="kv-grid" id="positionInfo"></div>
+          </div>
+          <div class="card stepper-card">
+            <div class="card-title">Step through the day</div>
+            <div class="stepper">
+              <button class="btn-secondary" id="stepBack">◀ Prev 15m</button>
+              <div class="step-label">
+                <span id="stepTime">10:30</span>
+                <span class="hint">(step <span id="stepIdx">0</span> / <span id="stepMax">0</span>)</span>
+              </div>
+              <button class="btn-primary" id="stepNext">Next 15m ▶</button>
+            </div>
+            <div class="adverse-bar">
+              <div class="adverse-fill" id="adverseFill" style="width:0%"></div>
+              <div class="adverse-label" id="adverseLabel">—</div>
+            </div>
+
+            <div class="action-panel" id="actionPanel" hidden>
+              <div class="action-row">
+                <span class="action-leg" id="actionLeg">—</span>
+                <span class="action-pnl" id="actionPnl">—</span>
+              </div>
+              <div class="action-prices">
+                Entry <strong id="actionEntry">—</strong>
+                <span class="arr">→</span>
+                Now <strong id="actionCurrent">—</strong>
+              </div>
+              <div class="action-gradient">
+                <div class="action-gradient-bar"></div>
+                <div class="action-gradient-mark" id="actionGradientMark"></div>
+                <div class="action-gradient-labels">
+                  <span>−15%</span><span>entry</span><span>+15%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            Flag Dashboard
+            <span class="summary-pill" id="summaryPill">—</span>
+          </div>
+          <div class="flag-grid" id="flagGrid"></div>
+        </div>
+
+        <div class="card postmortem-card" id="postmortemCard" hidden>
+          <div class="card-title">Post-mortem</div>
+          <div class="exit-info" id="exitInfo"></div>
+          <div class="narrative" id="postmortem"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
