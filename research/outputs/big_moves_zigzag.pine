@@ -1,0 +1,126 @@
+//@version=5
+indicator("Big Moves Zigzag (80pt reversal)", overlay=true, max_lines_count=500, max_labels_count=500)
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+reversalThresh = input.float(80.0,  "Reversal threshold (pts)", minval=10)
+moveThresh     = input.float(100.0, "Minimum move to label (pts)", minval=10)
+showLabels     = input.bool(true,   "Show move size labels")
+
+// ── Zigzag state ──────────────────────────────────────────────────────────────
+// We track the current swing direction and the running extreme
+var float pivotPx    = na      // price of last confirmed pivot
+var int   pivotBar   = na      // bar_index of last confirmed pivot
+var int   swingDir   = 0       // +1 = looking for HIGH (last pivot was LOW), -1 = looking for LOW
+var float runHigh    = na
+var int   runHighBar = na
+var float runLow     = na
+var int   runLowBar  = na
+
+// Initialise on first bar
+if bar_index == 0
+    runHigh    := high
+    runHighBar := 0
+    runLow     := low
+    runLowBar  := 0
+    pivotPx    := close
+    pivotBar   := 0
+    swingDir   := 0
+
+// Track running extremes
+if high > runHigh
+    runHigh    := high
+    runHighBar := bar_index
+if low < runLow
+    runLow    := low
+    runLowBar := bar_index
+
+// ── Initial direction detection ───────────────────────────────────────────────
+if swingDir == 0
+    upMove = runHigh - pivotPx
+    dnMove = pivotPx - runLow
+    if upMove >= reversalThresh and upMove >= dnMove
+        // First move was UP → first pivot is a LOW
+        pivotPx   := pivotPx   // keep original
+        swingDir  := 1         // now looking for HIGH
+        runHigh   := high
+        runHighBar := bar_index
+        runLow    := low
+        runLowBar := bar_index
+    else if dnMove >= reversalThresh and dnMove > upMove
+        // First move was DOWN → first pivot is a HIGH
+        pivotPx   := pivotPx
+        swingDir  := -1        // now looking for LOW
+        runHigh   := high
+        runHighBar := bar_index
+        runLow    := low
+        runLowBar := bar_index
+
+// ── Main zigzag logic ─────────────────────────────────────────────────────────
+var line  lastLine  = na
+var label lastLabel = na
+
+if swingDir == 1
+    // Looking for HIGH: confirm when price drops >= reversalThresh from runHigh
+    pullback = runHigh - low
+    if pullback >= reversalThresh
+        // runHigh is a confirmed HIGH pivot
+        newPivotPx  = runHigh
+        newPivotBar = runHighBar
+        moveSize    = math.abs(newPivotPx - pivotPx)
+        // Draw segment from last pivot to new pivot
+        if not na(pivotBar) and moveSize >= moveThresh
+            segColor = color.new(color.green, 0)
+            ln = line.new(pivotBar, pivotPx, newPivotBar, newPivotPx,
+                         color=segColor, width=2, style=line.style_solid)
+            if showLabels
+                midBar = math.round((pivotBar + newPivotBar) / 2)
+                lbl = label.new(midBar, (pivotPx + newPivotPx) / 2,
+                               str.tostring(math.round(moveSize)) + " ↑",
+                               color=color.new(color.green, 70),
+                               textcolor=color.white, size=size.small,
+                               style=label.style_label_center)
+        // Accept pivot even if < moveThresh (still updates zigzag state)
+        pivotPx   := newPivotPx
+        pivotBar  := newPivotBar
+        swingDir  := -1
+        // Reset running extremes from current bar
+        runHigh    := high
+        runHighBar := bar_index
+        runLow     := low
+        runLowBar  := bar_index
+
+else if swingDir == -1
+    // Looking for LOW: confirm when price bounces >= reversalThresh from runLow
+    bounce = high - runLow
+    if bounce >= reversalThresh
+        // runLow is a confirmed LOW pivot
+        newPivotPx  = runLow
+        newPivotBar = runLowBar
+        moveSize    = math.abs(newPivotPx - pivotPx)
+        // Draw segment from last pivot to new pivot
+        if not na(pivotBar) and moveSize >= moveThresh
+            segColor = color.new(color.red, 0)
+            ln = line.new(pivotBar, pivotPx, newPivotBar, newPivotPx,
+                         color=segColor, width=2, style=line.style_solid)
+            if showLabels
+                midBar = math.round((pivotBar + newPivotBar) / 2)
+                lbl = label.new(midBar, (pivotPx + newPivotPx) / 2,
+                               str.tostring(math.round(moveSize)) + " ↓",
+                               color=color.new(color.red, 70),
+                               textcolor=color.white, size=size.small,
+                               style=label.style_label_center)
+        pivotPx   := newPivotPx
+        pivotBar  := newPivotBar
+        swingDir  := 1
+        runHigh    := high
+        runHighBar := bar_index
+        runLow     := low
+        runLowBar  := bar_index
+
+// ── Plot current pivot dot ────────────────────────────────────────────────────
+plotshape(swingDir == -1 and (high - runLow) >= reversalThresh,
+         title="Confirmed Low", style=shape.circle,
+         location=location.belowbar, color=color.green, size=size.tiny)
+plotshape(swingDir == 1 and (runHigh - low) >= reversalThresh,
+         title="Confirmed High", style=shape.circle,
+         location=location.abovebar, color=color.red, size=size.tiny)

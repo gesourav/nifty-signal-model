@@ -274,7 +274,7 @@ def main() -> None:
             else:
                 # ── Fire the signal ───────────────────────────────────────────
                 print(f"[{datetime.utcnow().strftime('%H:%M:%S')}] 10:30 data found. Running prediction...")
-                today_ts = pd.Timestamp(today_str, format="%Y%m%d") if len(today_str) == 8 else pd.Timestamp(today_str)
+                today_ts = pd.to_datetime(today_str, format="%Y%m%d") if len(today_str) == 8 else pd.Timestamp(today_str)
                 try:
                     pred_result = predict_day(CSV_PATH, today_ts, artifact, tau=TAU)
                 except Exception as e:
